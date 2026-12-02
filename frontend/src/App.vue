@@ -5,6 +5,6 @@
 <script setup lang="ts">
 import { restoreTheme } from '@/composables/useTheme';
 
-// obnoví uloženú tému (dark / light) po refreshi stránky
+// restores the saved theme (dark / light) after page refresh
 restoreTheme();
 </script>

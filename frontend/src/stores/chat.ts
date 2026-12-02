@@ -2,7 +2,7 @@
 import { reactive, computed } from 'vue'
 import { Notify, AppVisibility } from 'quasar'
 import { getStoredToken, setStoredToken, apiGet, apiPost, apiPatch, apiDelete } from '@/services/api'
-import { connectSocket, disconnectSocket } from '@/services/socket'
+import { connectSocket, disconnectSocket, getSocket } from '@/services/socket'
 
 export type Status = 'online' | 'dnd' | 'offline'
 export interface User { id: number; firstName: string; lastName: string; nickName: string; email: string; password?: string; status: Status }
@@ -27,12 +27,7 @@ export const EXPIRE_DAYS = 30
 const unread: Record<number, number> = {}
 const typing: Record<number, Record<number, string>> = {}
 const state = reactive({
-  users: [
-    { id: 1, firstName: 'Jana', lastName: 'Nováková', nickName: 'jana', email: 'jana@flack.sk', password: '1234', status: 'online' },
-    { id: 2, firstName: 'Eduard', lastName: 'Kováč', nickName: 'ed', email: 'ed@flack.sk', password: '1234', status: 'online' },
-    { id: 3, firstName: 'Mia', lastName: 'Horváthová', nickName: 'mia', email: 'mia@flack.sk', password: '1234', status: 'dnd' },
-    { id: 4, firstName: 'Tomáš', lastName: 'Šimko', nickName: 'tom', email: 'tom@flack.sk', password: '1234', status: 'offline' },
-  ] as User[],
+  users: [] as User[],
   channels: [] as Channel[],
   messages: [] as Message[],
   invites: [] as Invite[],
@@ -45,31 +40,15 @@ const state = reactive({
 })
 export const ui = reactive({ membersDialog: false, settingsDialog: false, liveUserId: null as number | null })
 
-let seq = 1000
-const nextId = () => ++seq
-// const mkCh = (id: number, name: string, type: 'public' | 'private', adminId: number, members: number[], last = t0): Channel =>
-//   ({ id, name, type, adminId, createdAt: last - 40 * DAY, lastActivityAt: last, members, banned: [], kickVotes: {} })
-
-const phrases = 
- ['Adamko si génius feugiat nulla. In tincidunt, est nec blandit sollicitudin, mauris diam congue felis, quis pharetra diam urna ac nibh. Vivamus vestibulum, ', 
-  'VPWA je skvelý predmet eu augue elit. Nullam bibendum magna ac erat facilisis, non feugiat quam iaculis. Nunc sem enim, mattis non lacus efficitur, venenatis ', 
-  'pushol som github sed gravida leo. Phasellus ultricies justo et lorem egestas, at malesuada mi ornare. Pellentesque tempus nisi mi. Proin vel lectus nibh. ', 
-  'niekto eat? sollicitudin, et hendrerit risus dignissim. Proin ullamcorper enim at posuere iaculis. Etiam porttitor eros pulvinar elit vehicula, non ']
-// function gen(channelId: number, authors: number[], count: number, end = t0) {
-//   for (let i = 0; i < count; i++) {
-//     const a = authors[i % authors.length]!
-//     const mention = i % 15 === 0 && a !== 1
-//     state.messages.push({ id: nextId(), channelId, authorId: a, createdAt: end - (count - i) * 37 * MIN,
-//       text: `${mention ? '@jana ' : ''}${phrases[(i * 7) % phrases.length]} (#${i + 1})`, mentions: mention ? [1] : [] })
-//   }
-// }
 
 // helper functions for lookups and result formatting
+// finds user by nickname stripping optional leading at sign
 const byNick = (n: string) => state.users.find((u) => u.nickName.toLowerCase() === n.replace(/^@/, '').toLowerCase())
 const userById = (id: number) => state.users.find((u) => u.id === id)
 const ok = (message: string, goTo?: number): Result => ({ ok: true, message, goTo })
 const fail = (message: string): Result => ({ ok: false, message })
 const me = computed(() => state.users.find((u) => u.id === state.currentUserId) ?? null)
+// returns active channel only if current user is still a member
 const activeChannel = computed(() => {
   if (!state.activeChannelId) return null
   const c = state.channels.find((x) => x.id === state.activeChannelId)
@@ -77,7 +56,7 @@ const activeChannel = computed(() => {
 })
 const isAdmin = (c: Channel) => c.adminId === me.value?.id
 
-// sidebar channels and computed lists
+// builds sidebar list with pending invites first followed by joined channels sorted by recent activity
 const sidebarChannels = computed(() => {
   if (!me.value) return []
   const inv = state.invites.filter((i) => i.userId === me.value!.id)
@@ -86,15 +65,21 @@ const sidebarChannels = computed(() => {
     .sort((a, b) => b.lastActivityAt - a.lastActivityAt).map((channel) => ({ channel, invited: false }))
   return [...inv, ...mem]
 })
+// lists public channels that user has not joined is not banned from and has no pending invite for
 const discoverable = computed(() => !me.value ? [] : state.channels.filter((c) => c.type === 'public' && !(c.members || []).includes(me.value!.id)
   && !(c.banned || []).includes(me.value!.id) && !state.invites.some((i) => i.userId === me.value!.id && i.channelId === c.id)))
+// collects other users currently typing in active channel and filters out missing user records
 const typingUsers = computed(() => {
   const c = activeChannel.value
   if (!c || !me.value || me.value.status === 'offline') return []
-  return Object.entries(state.typing[c.id] ?? {}).filter(([id]) => +id !== me.value!.id)
-    .map(([id, draft]) => ({ user: userById(+id)!, draft }))
+  return Object.entries(state.typing[c.id] ?? {})
+    .filter(([id]) => +id !== me.value!.id)
+    .map(([id, draft]) => ({ user: userById(+id), draft }))
+    .filter((x): x is { user: User; draft: string } => !!x.user)
 })
+// returns messages of given channel sorted chronologically
 const channelMessages = (id: number) => state.messages.filter((m) => m.channelId === id).sort((a, b) => a.createdAt - b.createdAt)
+// calculates remaining days before channel expires due to inactivity
 const daysLeft = (c: Channel) => EXPIRE_DAYS - Math.floor((Date.now() - c.lastActivityAt) / DAY)
 
 // registers new user via backend api and updates state
@@ -162,6 +147,8 @@ async function logout(): Promise<void> {
   } catch {
     // ignores backend error on logout
   } finally {
+    setTyping('')
+    clearAllTyping()
     disconnectSocket()
     setStoredToken(null)
     state.currentUserId = null
@@ -253,8 +240,11 @@ async function setStatus(s: Status) {
   if (getStoredToken()) {
     void apiPatch('/account/status', { status: s }).catch(() => {})
   }
+  if (s === 'offline') {
+    setTyping('')
+  }
   if (s === 'online') {
-    // auto-aktualizacia kanalov po navrate do online
+    // refreshes channels automatically after returning online
     await fetchChannels()
     if (state.pending.length) {
       const n = state.pending.length
@@ -377,12 +367,13 @@ async function quitChannel(id: number): Promise<Result> {
   }
 }
 
-// parses and executes user command or sends message
+// parses slash commands or forwards plain text to sendMessage
 async function execute(raw: string): Promise<Result> {
   const text = raw.trim()
   if (!text) return fail('Prázdna správa.')
   if (!me.value) return fail('Najprv sa prihláste.')
   if (!text.startsWith('/')) return sendMessage(text)
+  // splits command name and arguments by whitespace
   const [cmd, a1, a2] = text.split(/\s+/)
   const c = activeChannel.value
   const u = me.value
@@ -390,16 +381,21 @@ async function execute(raw: string): Promise<Result> {
   const target = () => (a1 ? byNick(a1) : undefined)
 
   switch (cmd!.toLowerCase()) {
+    // joins existing channel or creates new public or private channel
     case '/join':
       return a1 ? await join(a1, a2?.toLowerCase() === 'private') : fail('Použitie: /join channelName [private]')
+    // opens channel members modal
     case '/list':
       if (needCh()) return needCh()!
       ui.membersDialog = true
       return ok('')
+    // leaves active channel or deletes it if user is admin
     case '/cancel':
       return needCh() ?? (await cancelMembership(c!.id))
+    // permanently deletes active channel as admin
     case '/quit':
       return needCh() ?? (await quitChannel(c!.id))
+    // sends channel invite to target nickname and updates local invite list
     case '/invite': {
       if (needCh()) return needCh()!
       if (!a1) return fail('Použitie: /invite nickName')
@@ -415,6 +411,7 @@ async function execute(raw: string): Promise<Result> {
         return fail(msg)
       }
     }
+    // removes member from private channel and clears their pending invite
     case '/revoke': {
       if (needCh()) return needCh()!
       if (!a1) return fail('Použitie: /revoke nickName')
@@ -430,6 +427,7 @@ async function execute(raw: string): Promise<Result> {
         return fail(msg)
       }
     }
+    // casts kick vote in public channel and bans target after three votes or immediately by admin
     case '/kick': {
       if (needCh()) return needCh()!
       if (!a1) return fail('Použitie: /kick nickName')
@@ -457,12 +455,13 @@ async function execute(raw: string): Promise<Result> {
   }
 }
 
-// sends message to backend, which saves it and pushes it to other members via websocket
+// sends message to backend which saves it and pushes it to other members via websocket
 async function sendMessage(text: string): Promise<Result> {
   const c = activeChannel.value
   if (!c || !me.value) return fail('Správu môžete odoslať iba v kanáli, ktorého ste členom.')
   try {
     const m = await apiPost<Message>(`/channels/${c.id}/messages`, { text })
+    // prevents duplicate if websocket broadcast arrived before http response
     if (!state.messages.some((x) => x.id === m.id)) state.messages.push(m)
     c.lastActivityAt = m.createdAt
     setTyping('')
@@ -486,6 +485,10 @@ async function fetchMessages(channelId: number): Promise<void> {
 }
 
 function setActive(id: number | null) {
+  if (state.activeChannelId !== id) {
+    setTyping('')
+    ui.liveUserId = null
+  }
   state.activeChannelId = id
   if (id) {
     state.unread[id] = 0
@@ -521,6 +524,7 @@ function ensureSession(): Promise<void> {
 
 // handles message pushed from backend over websocket
 async function onSocketMessage(m: Message) {
+  clearRemoteTyping(m.channelId, m.authorId)
   if (!me.value || state.messages.some((x) => x.id === m.id)) return
   if (!userById(m.authorId)) await fetchUsers()
   if (!state.channels.some((c) => c.id === m.channelId)) await fetchChannels()
@@ -546,6 +550,19 @@ async function onSocketInvite(p: { channelId: number; channelName: string }) {
   Notify.create({ type: 'info', message: `Nová pozvánka do #${p.channelName}` })
 }
 
+// handles incoming typing draft update from another user
+async function onSocketTyping(p: { channelId: number; userId: number; draft: string }) {
+  if (!me.value || p.userId === me.value.id) return
+  if (!userById(p.userId)) await fetchUsers()
+  if (p.draft) {
+    const t = (state.typing[p.channelId] ??= {})
+    t[p.userId] = p.draft
+    scheduleRemoteTypingExpiry(p.channelId, p.userId)
+  } else {
+    clearRemoteTyping(p.channelId, p.userId)
+  }
+}
+
 // opens websocket and subscribes to realtime chat events
 function startRealtime() {
   const s = connectSocket()
@@ -553,22 +570,119 @@ function startRealtime() {
   s.on('message:new', (m: Message) => void onSocketMessage(m))
   s.on('user:status', (p: { userId: number; status: Status }) => void onSocketStatus(p))
   s.on('invite:new', (p: { channelId: number; channelName: string }) => void onSocketInvite(p))
+  s.on('typing:update', (p: { channelId: number; userId: number; draft: string }) => void onSocketTyping(p))
   // reloads open channel after (re)connect so messages missed while disconnected appear
   s.on('connect', () => { if (state.activeChannelId) void fetchMessages(state.activeChannelId) })
 }
 
+// throttle and expiry state for typing updates
+const TYPING_THROTTLE_MS = 500
+const TYPING_TTL_MS = 5000
+let lastTypingEmitAt = 0
+let typingThrottleTimer: ReturnType<typeof setTimeout> | null = null
+let pendingTypingPayload: { channelId: number; draft: string } | null = null
+const remoteTypingTimers = new Map<string, ReturnType<typeof setTimeout>>()
+
+// clears remote typing indicator and its expiry timer
+function clearRemoteTyping(channelId: number, userId: number) {
+  const key = `${channelId}:${userId}`
+  const timer = remoteTypingTimers.get(key)
+  if (timer) {
+    clearTimeout(timer)
+    remoteTypingTimers.delete(key)
+  }
+  const t = state.typing[channelId]
+  if (t) delete t[userId]
+}
+
+// schedules automatic removal of remote typing indicator after inactivity
+function scheduleRemoteTypingExpiry(channelId: number, userId: number) {
+  const key = `${channelId}:${userId}`
+  const prev = remoteTypingTimers.get(key)
+  if (prev) clearTimeout(prev)
+  const timer = setTimeout(() => {
+    remoteTypingTimers.delete(key)
+    const t = state.typing[channelId]
+    if (t) delete t[userId]
+  }, TYPING_TTL_MS)
+  remoteTypingTimers.set(key, timer)
+}
+
+// clears all typing state and timers on logout
+function clearAllTyping() {
+  if (typingThrottleTimer) {
+    clearTimeout(typingThrottleTimer)
+    typingThrottleTimer = null
+  }
+  pendingTypingPayload = null
+  for (const timer of remoteTypingTimers.values()) clearTimeout(timer)
+  remoteTypingTimers.clear()
+  for (const key of Object.keys(state.typing)) delete state.typing[Number(key)]
+}
+
+// emits typing update over websocket with 500ms throttle
+function emitTypingThrottled(channelId: number, draft: string) {
+  const s = getSocket()
+  if (!s || !s.connected) return
+
+  if (!draft) {
+    if (typingThrottleTimer) {
+      clearTimeout(typingThrottleTimer)
+      typingThrottleTimer = null
+    }
+    pendingTypingPayload = null
+    lastTypingEmitAt = Date.now()
+    s.emit('typing:update', { channelId, draft: '' })
+    return
+  }
+
+  const now = Date.now()
+  const remaining = TYPING_THROTTLE_MS - (now - lastTypingEmitAt)
+  if (remaining <= 0) {
+    if (typingThrottleTimer) {
+      clearTimeout(typingThrottleTimer)
+      typingThrottleTimer = null
+    }
+    pendingTypingPayload = null
+    lastTypingEmitAt = now
+    s.emit('typing:update', { channelId, draft })
+    return
+  }
+
+  pendingTypingPayload = { channelId, draft }
+  if (!typingThrottleTimer) {
+    typingThrottleTimer = setTimeout(() => {
+      typingThrottleTimer = null
+      const payload = pendingTypingPayload
+      pendingTypingPayload = null
+      if (!payload) return
+      lastTypingEmitAt = Date.now()
+      getSocket()?.emit('typing:update', payload)
+    }, remaining)
+  }
+}
+
+// updates local typing state and broadcasts throttled draft over websocket
 function setTyping(draft: string) {
   const c = activeChannel.value
   if (!c || !me.value) return
   const t = (state.typing[c.id] ??= {})
-  if (draft && !draft.startsWith('/')) t[me.value.id] = draft
+  const effectiveDraft = draft && !draft.startsWith('/') ? draft : ''
+  if (effectiveDraft) t[me.value.id] = effectiveDraft
   else delete t[me.value.id]
+
+  if (me.value.status === 'offline' && effectiveDraft) return
+  emitTypingThrottled(c.id, effectiveDraft)
 }
 
 // notification handler helpers
+// requests browser desktop notification permission if not decided yet
 const requestNotifyPermission = () => { if ('Notification' in window && Notification.permission === 'default') void Notification.requestPermission(); }
+// shows desktop or quasar notification for incoming message when app is in background
 function notify(m: Message) {
   const u = me.value
+  // skips notification if user is logged out not online such as dnd or offline 
+  // or if app window is currently visible in foreground
   if (!u || u.status !== 'online' || AppVisibility.appVisible) return
   const mentioned = m.mentions.includes(u.id)
   if (state.mentionsOnly && !mentioned) return
@@ -578,6 +692,7 @@ function notify(m: Message) {
   else Notify.create({ message: title, caption: body, position: 'top-right' })
 }
 
+// stores incoming message updates channel activity and increments unread count for inactive channels
 function addIncoming(m: Message, silent = false) {
   const c = state.channels.find((x) => x.id === m.channelId)
   if (!c || state.messages.some((x) => x.id === m.id)) return
@@ -589,30 +704,7 @@ function addIncoming(m: Message, silent = false) {
 
 // background simulation of chat activity
 let started = false
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-function simulate() {
-  const u = me.value
-  if (!u) return
-  const mine = state.channels.filter((c) => c.members.includes(u.id) && c.members.length > 1)
-  const c = (activeChannel.value && Math.random() < 0.6 ? activeChannel.value : mine[Math.floor(Math.random() * mine.length)])
-  if (!c) return
-  const others = c.members.filter((id) => id !== u.id)
-  if (!others.length) return
-  const uid = others[Math.floor(Math.random() * others.length)]!
-  const text = (Math.random() < 0.4 ? `@${u.nickName} ` : '') + phrases[Math.floor(Math.random() * phrases.length)]
-  let i = 0
-  const t = (state.typing[c.id] ??= {})
-  const timer = setInterval(() => {
-    t[uid] = text.slice(0, ++i)
-    if (i >= text.length) {
-      clearInterval(timer)
-      delete t[uid]
-      const msg: Message = { id: nextId(), channelId: c.id, authorId: uid, text, createdAt: Date.now(), mentions: text.startsWith('@') ? [u.id] : [] }
-      if (me.value?.status === 'offline') state.pending.push(msg)
-      else addIncoming(msg)
-    }
-  }, 90)
-}
+
 
 // initializes chat store and background timers
 async function init() {
@@ -624,7 +716,7 @@ async function init() {
   if (state.currentUserId) startRealtime()
   void pruneInactive()
   setInterval(() => void pruneInactive(), 60_000)
-  // fake chat bot disabled now that real messages are sent through backend, uncomment to enable again
+  // fake chat bot disabled now that real messages are sent through backend uncomment to enable again
   // setInterval(simulate, 15_000)
 }
 

@@ -6,7 +6,12 @@ const WS_URL = 'http://localhost:3333'
 
 let socket: Socket | null = null
 
-// opens authenticated socket connection (reuses existing one if already connected)
+// returns active socket instance if available
+export function getSocket(): Socket | null {
+  return socket
+}
+
+// opens authenticated socket connection
 export function connectSocket(): Socket | null {
   const token = getStoredToken()
   if (!token) return null
@@ -20,7 +25,7 @@ export function connectSocket(): Socket | null {
   return socket
 }
 
-// closes socket connection, used on logout
+// closes socket connection on logout
 export function disconnectSocket(): void {
   if (socket) {
     socket.removeAllListeners()

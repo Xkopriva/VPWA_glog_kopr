@@ -34,8 +34,7 @@ export default defineRouter((/* { store, ssrContext } */) => {
     history: createHistory(import.meta.env.QUASAR_VUE_ROUTER_BASE),
   });
 
-  // guardy: chránené stránky iba pre prihlásených, landing iba pre neprihlásených
-  // pred prvou navigáciou počká na obnovenie prihlásenia z tokenu (refresh stránky)
+  // waits for session restore from token before guarding protected and landing routes
   Router.beforeEach(async (to) => {
     const chat = useChat();
     await chat.ensureSession();

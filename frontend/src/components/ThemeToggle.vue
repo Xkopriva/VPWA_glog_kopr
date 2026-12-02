@@ -1,4 +1,5 @@
 <template>
+  <!-- toggles application color scheme between light and dark mode -->
   <q-btn
     flat
     round
@@ -13,6 +14,7 @@
 </template>
 
 <script setup lang="ts">
+//imports theme composable and extracts reactive dark mode state and toggle handler
 import { useTheme } from '../composables/useTheme';
 
 const { isDark, toggleDarkMode } = useTheme();

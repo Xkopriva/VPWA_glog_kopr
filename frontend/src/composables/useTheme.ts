@@ -1,6 +1,6 @@
 import { Dark } from 'quasar';
 
-// storage key for selected theme, kept after page refresh
+// storage key for selected theme kept after page refresh
 const THEME_KEY = 'flack_dark_mode';
 
 // saves current theme to local storage
@@ -8,9 +8,7 @@ function saveTheme() {
   try { localStorage.setItem(THEME_KEY, Dark.isActive ? '1' : '0'); } catch { /* ignores storage error */ }
 }
 
-/**
- * Restores saved theme after page refresh (call once on app start)
- */
+// restores saved theme after page refresh on app start
 export function restoreTheme() {
   try {
     const saved = localStorage.getItem(THEME_KEY);
@@ -19,17 +17,13 @@ export function restoreTheme() {
 }
 
 export function useTheme() {
-  /**
-   * Toggle between light and dark mode
-   */
+  // toggles between light and dark mode
   function toggleDarkMode() {
     Dark.toggle();
     saveTheme();
   }
 
-  /**
-   * Force dark mode state (true = dark, false = light)
-   */
+  // forces dark mode state
   function setDarkMode(status: boolean) {
     Dark.set(status);
     saveTheme();
