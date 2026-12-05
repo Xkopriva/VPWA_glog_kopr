@@ -8,6 +8,7 @@ export default class Channel extends ChannelSchema {
   // sets primary key to match channel id in database
   static primaryKey = 'channelId'
   static table = 'channels'
+  declare type: 'private' | 'public'
 
   // compatibility getter for standard id property
   get id(): number {

@@ -13,6 +13,7 @@ const AuthFinder = withAuthFinder(hash, {
 export default class User extends compose(UserSchema, AuthFinder) {
   // sets primary key to match user id in database
   static primaryKey = 'userId'
+  declare status: 'online' | 'dnd' | 'offline'
 
   // configures access tokens provider
   static accessTokens = DbAccessTokensProvider.forModel(User)
