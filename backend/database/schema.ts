@@ -8,18 +8,7 @@ import { BaseModel, column } from '@adonisjs/lucid/orm'
 import { DateTime } from 'luxon'
 
 export class AuthAccessTokenSchema extends BaseModel {
-  static $columns = [
-    'abilities',
-    'createdAt',
-    'expiresAt',
-    'hash',
-    'id',
-    'lastUsedAt',
-    'name',
-    'tokenableId',
-    'type',
-    'updatedAt',
-  ] as const
+  static $columns = ['abilities', 'createdAt', 'expiresAt', 'hash', 'id', 'lastUsedAt', 'name', 'tokenableId', 'type', 'updatedAt'] as const
   $columns = AuthAccessTokenSchema.$columns
   @column()
   declare abilities: string
@@ -55,12 +44,12 @@ export class ChannelBanSchema extends BaseModel {
 }
 
 export class ChannelInviteSchema extends BaseModel {
-  static $columns = ['createdAt', 'channelId', 'invitedBy', 'userId'] as const
+  static $columns = ['channelId', 'createdAt', 'invitedBy', 'userId'] as const
   $columns = ChannelInviteSchema.$columns
-  @column.dateTime({ autoCreate: true })
-  declare createdAt: DateTime
   @column()
   declare channelId: number
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
   @column()
   declare invitedBy: number
   @column({ isPrimary: true })
@@ -68,12 +57,12 @@ export class ChannelInviteSchema extends BaseModel {
 }
 
 export class ChannelKickVoteSchema extends BaseModel {
-  static $columns = ['createdAt', 'channelId', 'targetId', 'voterId'] as const
+  static $columns = ['channelId', 'createdAt', 'targetId', 'voterId'] as const
   $columns = ChannelKickVoteSchema.$columns
-  @column.dateTime({ autoCreate: true })
-  declare createdAt: DateTime
   @column({ isPrimary: true })
   declare channelId: number
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
   @column()
   declare targetId: number
   @column()
@@ -92,14 +81,14 @@ export class ChannelUserSchema extends BaseModel {
 }
 
 export class ChannelSchema extends BaseModel {
-  static $columns = ['adminId', 'createdAt', 'channelId', 'lastActivity', 'name', 'type'] as const
+  static $columns = ['adminId', 'channelId', 'createdAt', 'lastActivity', 'name', 'type'] as const
   $columns = ChannelSchema.$columns
   @column()
   declare adminId: number
-  @column.dateTime({ autoCreate: true })
-  declare createdAt: DateTime
   @column({ isPrimary: true })
   declare channelId: number
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
   @column.dateTime()
   declare lastActivity: DateTime
   @column()
@@ -118,12 +107,12 @@ export class MessageMentionSchema extends BaseModel {
 }
 
 export class MessageSchema extends BaseModel {
-  static $columns = ['createdAt', 'channelId', 'messageId', 'text', 'userId'] as const
+  static $columns = ['channelId', 'createdAt', 'messageId', 'text', 'userId'] as const
   $columns = MessageSchema.$columns
-  @column.dateTime({ autoCreate: true })
-  declare createdAt: DateTime
   @column()
   declare channelId: number
+  @column.dateTime({ autoCreate: true })
+  declare createdAt: DateTime
   @column({ isPrimary: true })
   declare messageId: number
   @column()
@@ -133,17 +122,7 @@ export class MessageSchema extends BaseModel {
 }
 
 export class UserSchema extends BaseModel {
-  static $columns = [
-    'createdAt',
-    'email',
-    'firstName',
-    'lastName',
-    'nickName',
-    'onlyMentions',
-    'password',
-    'status',
-    'userId',
-  ] as const
+  static $columns = ['createdAt', 'email', 'firstName', 'lastName', 'nickName', 'onlyMentions', 'password', 'status', 'userId'] as const
   $columns = UserSchema.$columns
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
