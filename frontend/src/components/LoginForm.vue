@@ -11,7 +11,7 @@
         <q-form @submit="onSubmit" class="q-gutter-y-md">
           <q-input v-model="form.email" label="Email / Nickname" outlined rounded dense :rules="[req]" lazy-rules />
           <q-input v-model="form.password" label="Password" type="password" outlined rounded dense :rules="[req]" lazy-rules />
-          <div class="text-caption text-grey">Demo: <b>jana</b> / <b>1234</b></div>
+          <div class="text-caption text-grey">Demo: <span><b>jana</b> / <b>1234</b></span>  <p><b>tomas</b> / <b>1234</b></p></div>
 
           <div class="row flex-center q-mt-lg">
             <q-btn type="submit" label="LOGIN" color="yellow-8" text-color="dark" unelevated no-caps size="lg" :loading="loading" class="full-width text-weight-bold" />
