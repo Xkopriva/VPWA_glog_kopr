@@ -1,6 +1,6 @@
 # Flack
 
-## Spustenie aplikácie
+## How to start the app
 
 ### 1. Backend (AdonisJS)
 Open first terminal and go into `backend` folder:
